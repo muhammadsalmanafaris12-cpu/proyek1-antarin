@@ -11,25 +11,33 @@ use Illuminate\Support\Facades\Hash;
 
 class LoginController extends Controller
 {
+    // ── Show Login ────────────────────────────────────────
+
     public function showLogin()
     {
         if (Auth::check()) {
             $user = Auth::user();
-            if (!$user->isAdmin()) {
-                $driver = $user->driver;
+
+            // Driver status check
+            if ($user->isDriver()) {
+                $driver      = $user->driver;
                 $isSuspended = $driver && !is_null($driver->suspend_reason);
-                // Driver tersuspend: tetap bisa akses (diarahkan ke dashboard)
                 if (!$user->isApproved() && !$isSuspended) {
                     Auth::logout();
                     request()->session()->invalidate();
                     request()->session()->regenerateToken();
-                    return view('auth.login')->withErrors(['email' => 'Akses ditolak. Akun Anda bermasalah atau belum disetujui.']);
+                    return view('auth.login')
+                        ->withErrors(['email' => 'Akses ditolak. Akun Anda bermasalah atau belum disetujui.']);
                 }
             }
-            return redirect()->route($user->isAdmin() ? 'admin.dashboard' : 'driver.dashboard');
+
+            return redirect()->route($user->dashboardRoute());
         }
+
         return view('auth.login');
     }
+
+    // ── Login ─────────────────────────────────────────────
 
     public function login(Request $request)
     {
@@ -43,12 +51,11 @@ class LoginController extends Controller
             'password.min'      => 'Password minimal 6 karakter.',
         ]);
 
-        $credentials = $request->only('email', 'password');
-
-        if (Auth::attempt($credentials, $request->boolean('remember'))) {
+        if (Auth::attempt($request->only('email', 'password'), $request->boolean('remember'))) {
             $user = Auth::user();
 
-            if (!$user->isAdmin()) {
+            // ── Driver checks ──────────────────────────────
+            if ($user->isDriver()) {
                 $driver = $user->driver;
 
                 if ($user->isPending()) {
@@ -56,12 +63,11 @@ class LoginController extends Controller
                     $request->session()->invalidate();
                     $request->session()->regenerateToken();
                     return back()->withErrors([
-                        'email' => 'Akun sedang menunggu persetujuan admin.',
+                        'email' => 'Akun Anda sedang menunggu persetujuan admin.',
                     ])->withInput($request->only('email'));
                 }
 
-                // Driver yang status-nya rejected tapi BUKAN karena suspend (tidak punya suspend_reason)
-                // → ini kasus ditolak saat pendaftaran, bukan suspend
+                // Rejected tanpa suspend_reason = ditolak saat pendaftaran
                 if ($user->isRejected() && (!$driver || is_null($driver->suspend_reason))) {
                     Auth::logout();
                     $request->session()->invalidate();
@@ -70,16 +76,33 @@ class LoginController extends Controller
                         'email' => 'Pendaftaran Anda ditolak oleh admin.',
                     ])->withInput($request->only('email'));
                 }
-
                 // Driver tersuspend (rejected + punya suspend_reason): izinkan masuk
+            }
+
+            // ── Customer & Restaurant checks ───────────────
+            if (in_array($user->role, ['customer', 'restaurant'])) {
+                if ($user->isPending()) {
+                    Auth::logout();
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    return back()->withErrors([
+                        'email' => 'Akun Anda sedang menunggu persetujuan admin.',
+                    ])->withInput($request->only('email'));
+                }
+
+                if ($user->isRejected()) {
+                    Auth::logout();
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    return back()->withErrors([
+                        'email' => 'Akun Anda telah ditolak oleh admin.',
+                    ])->withInput($request->only('email'));
+                }
             }
 
             $request->session()->regenerate();
 
-            if ($user->isAdmin()) {
-                return redirect()->route('admin.dashboard');
-            }
-            return redirect()->route('driver.dashboard');
+            return redirect()->route($user->dashboardRoute());
         }
 
         return back()->withErrors([
@@ -87,16 +110,18 @@ class LoginController extends Controller
         ])->withInput($request->only('email'));
     }
 
+    // ── Show Register ─────────────────────────────────────
+
     public function showRegister()
     {
         return view('auth.register');
     }
 
+    // ── Register (Driver only) ────────────────────────────
+
     public function register(Request $request)
     {
-        $allowedAreas = [
-            'Sukasari','Sukajadi','Cidadap','Coblong',
-        ];
+        $allowedAreas = ['Sukasari', 'Sukajadi', 'Cidadap', 'Coblong'];
 
         $request->validate([
             'name'             => 'required|string|max:100',
@@ -130,18 +155,19 @@ class LoginController extends Controller
             'selfie_image.max'          => 'Ukuran foto selfie maksimal 2MB.',
         ]);
 
-        // Upload files
+        // Upload KTP
         $ktpPath = null;
         if ($request->hasFile('ktp_image')) {
-            $file = $request->file('ktp_image');
+            $file     = $request->file('ktp_image');
             $filename = time() . '_ktp_' . uniqid() . '.' . $file->getClientOriginalExtension();
             $file->move(public_path('uploads/ktp'), $filename);
-            $ktpPath = 'uploads/ktp/' . $filename;
+            $ktpPath  = 'uploads/ktp/' . $filename;
         }
 
+        // Upload Selfie
         $selfiePath = null;
         if ($request->hasFile('selfie_image')) {
-            $file = $request->file('selfie_image');
+            $file     = $request->file('selfie_image');
             $filename = time() . '_selfie_' . uniqid() . '.' . $file->getClientOriginalExtension();
             $file->move(public_path('uploads/selfie'), $filename);
             $selfiePath = 'uploads/selfie/' . $filename;
@@ -159,7 +185,7 @@ class LoginController extends Controller
             'selfie_image' => $selfiePath,
         ]);
 
-        // Seed driver location randomly near ULBI campus center
+        // Seed lokasi driver secara acak di area kampus ULBI
         $lat = \App\Services\CampusAreaService::CENTER_LAT + (mt_rand(-1000, 1000) / 1000000);
         $lng = \App\Services\CampusAreaService::CENTER_LNG + (mt_rand(-1000, 1000) / 1000000);
 
@@ -169,7 +195,7 @@ class LoginController extends Controller
             'vehicle_type'     => $request->vehicle_type,
             'vehicle_plate'    => $request->vehicle_plate,
             'operational_area' => $request->operational_area,
-            'photo'            => $selfiePath, // Selfie automatically becomes profile picture
+            'photo'            => $selfiePath,
             'modal_saldo'      => 0,
             'is_online'        => false,
             'is_verified'      => false,
@@ -178,8 +204,11 @@ class LoginController extends Controller
             'last_reset_date'  => now()->toDateString(),
         ]);
 
-        return redirect()->route('login')->with('success', 'Pendaftaran berhasil! Akun Anda sedang menunggu persetujuan admin.');
+        return redirect()->route('login')
+            ->with('success', 'Pendaftaran berhasil! Akun Anda sedang menunggu persetujuan admin.');
     }
+
+    // ── Logout ────────────────────────────────────────────
 
     public function logout(Request $request)
     {

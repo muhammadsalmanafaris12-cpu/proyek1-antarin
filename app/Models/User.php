@@ -10,7 +10,10 @@ class User extends Authenticatable
 {
     use Notifiable;
 
-    protected $fillable = ['name', 'email', 'password', 'role', 'status', 'phone', 'address', 'ktp_image', 'selfie_image'];
+    protected $fillable = [
+        'name', 'email', 'password', 'role', 'status',
+        'phone', 'address', 'ktp_image', 'selfie_image',
+    ];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -19,10 +22,14 @@ class User extends Authenticatable
         'password'          => 'hashed',
     ];
 
+    // ── Relationships ──────────────────────────────────────
+
     public function driver(): HasOne
     {
         return $this->hasOne(Driver::class);
     }
+
+    // ── Role Helpers ──────────────────────────────────────
 
     public function isAdmin(): bool
     {
@@ -33,6 +40,18 @@ class User extends Authenticatable
     {
         return $this->role === 'driver';
     }
+
+    public function isCustomer(): bool
+    {
+        return $this->role === 'customer';
+    }
+
+    public function isRestaurant(): bool
+    {
+        return $this->role === 'restaurant';
+    }
+
+    // ── Status Helpers ────────────────────────────────────
 
     public function isApproved(): bool
     {
@@ -47,5 +66,21 @@ class User extends Authenticatable
     public function isRejected(): bool
     {
         return $this->status === 'rejected';
+    }
+
+    // ── Route Helper ──────────────────────────────────────
+
+    /**
+     * Returns the named route for this user's dashboard based on role.
+     */
+    public function dashboardRoute(): string
+    {
+        return match($this->role) {
+            'admin'      => 'admin.dashboard',
+            'driver'     => 'driver.dashboard',
+            'customer'   => 'customer.home',
+            'restaurant' => 'restaurant.dashboard',
+            default      => 'login',
+        };
     }
 }

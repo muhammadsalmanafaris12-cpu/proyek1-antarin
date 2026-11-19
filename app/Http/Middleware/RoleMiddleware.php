@@ -14,22 +14,36 @@ class RoleMiddleware
             return redirect()->route('login');
         }
 
-        if (Auth::user()->role !== $role) {
+        $user = Auth::user();
+
+        // Role mismatch
+        if ($user->role !== $role) {
             abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk halaman ini.');
         }
 
-        if ($role === 'driver' && !Auth::user()->isApproved()) {
-            $driver = Auth::user()->driver;
-            // Driver yang tersuspend (bukan sekadar pending) masih bisa login untuk
-            // melihat status dan info pemulihan akun mereka.
+        // ── Driver-specific status check ──────────────────
+        if ($role === 'driver' && !$user->isApproved()) {
+            $driver      = $user->driver;
             $isSuspended = $driver && !is_null($driver->suspend_reason);
+
             if (!$isSuspended) {
+                // Pending atau rejected tanpa suspend → paksa logout
                 Auth::logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
-                return redirect()->route('login')->withErrors(['email' => 'Akses ditolak. Akun Anda belum disetujui atau tidak aktif.']);
+                return redirect()->route('login')
+                    ->withErrors(['email' => 'Akses ditolak. Akun Anda belum disetujui atau tidak aktif.']);
             }
-            // Driver tersuspend: lanjutkan akses (dashboard menampilkan banner suspend)
+            // Driver tersuspend: boleh akses (dashboard menampilkan banner suspend)
+        }
+
+        // ── Customer & Restaurant: harus approved ─────────
+        if (in_array($role, ['customer', 'restaurant']) && !$user->isApproved()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            return redirect()->route('login')
+                ->withErrors(['email' => 'Akun Anda belum disetujui. Silakan hubungi admin.']);
         }
 
         return $next($request);
