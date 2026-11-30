@@ -39,4 +39,20 @@ class RestaurantController extends Controller
 
         return view('restaurant.dashboard', compact('user', 'restaurant', 'stats', 'recentOrders'));
     }
+    /**
+     * Toggle the restaurant's open/close status.
+     */
+    public function toggleOpenClose(Request $request)
+    {
+        $user = Auth::user();
+        $restaurant = Restaurant::where('name', 'like', '%' . $user->name . '%')
+            ->first();
+        if ($restaurant) {
+            $restaurant->is_open = ! $restaurant->is_open;
+            $restaurant->save();
+            return redirect()->back()->with('status', 'Restaurant status updated.');
+        }
+        return redirect()->back()->with('error', 'Restaurant not found.');
+    }
 }
+

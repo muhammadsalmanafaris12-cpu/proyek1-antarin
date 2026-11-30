@@ -13,7 +13,7 @@ return new class extends Migration {
         Schema::table('restaurants', function (Blueprint $table) {
             // Add the is_open column if it does not exist yet
             if (!Schema::hasColumn('restaurants', 'is_open')) {
-                $table->boolean('is_open')->default(false)->after('status');
+                $table->boolean('is_open')->default(false);
             }
         });
     }

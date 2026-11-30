@@ -107,6 +107,16 @@ Route::middleware(['auth', 'role:customer'])->prefix('customer')->name('customer
 */
 Route::middleware(['auth', 'role:restaurant'])->prefix('restaurant')->name('restaurant.')->group(function () {
     Route::get('/dashboard', [RestaurantController::class, 'dashboard'])->name('dashboard');
+    // Menu management routes
+    Route::get('/menu', [App\Http\Controllers\Restaurant\MenuController::class, 'index'])->name('menu.index');
+    Route::get('/menu/create', [App\Http\Controllers\Restaurant\MenuController::class, 'create'])->name('menu.create');
+    Route::post('/menu', [App\Http\Controllers\Restaurant\MenuController::class, 'store'])->name('menu.store');
+    Route::get('/menu/{menu}/edit', [App\Http\Controllers\Restaurant\MenuController::class, 'edit'])->name('menu.edit');
+    Route::put('/menu/{menu}', [App\Http\Controllers\Restaurant\MenuController::class, 'update'])->name('menu.update');
+    Route::delete('/menu/{menu}', [App\Http\Controllers\Restaurant\MenuController::class, 'destroy'])->name('menu.destroy');
+    Route::patch('/menu/{menu}/status', [App\Http\Controllers\Restaurant\MenuController::class, 'toggleStatus'])->name('menu.toggleStatus');
+    // Toggle restaurant open/close
+    Route::patch('/toggle-open', [RestaurantController::class, 'toggleOpenClose'])->name('toggleOpen');
 });
 
 /*
